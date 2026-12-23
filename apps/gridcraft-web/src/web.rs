@@ -53,7 +53,10 @@ pub fn start() {
                 options,
                 Box::new(move |cc| {
                     gridcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
-                    clamp_pixels_per_point(&cc.egui_ctx);
+                    // One device pixel per CSS pixel from the first frame (see `keep_canvas_size`).
+                    if cc.egui_ctx.pixels_per_point() < 1.0 {
+                        cc.egui_ctx.set_pixels_per_point(1.0);
+                    }
                     let inbox: Inbox = Inbox::default();
                     let mut session = Session::new();
                     // In host mode the host sends the workbook to edit; no sample meanwhile.
