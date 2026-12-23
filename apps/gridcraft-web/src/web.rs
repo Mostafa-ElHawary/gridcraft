@@ -188,9 +188,9 @@ fn stored(key: &str) -> Option<String> {
 
 impl eframe::App for WebShell {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // A resize can hand the canvas back a fractional ratio; keep the backing store at full
-        // CSS resolution (see `clamp_pixels_per_point`).
-        clamp_pixels_per_point(ctx);
+        // A resize hands the canvas back a fractional ratio; restore the full-resolution backing
+        // store (see `keep_canvas_size`).
+        keep_canvas_size(ctx);
         let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
         for f in dropped {
             let inbox = self.inbox.clone();
