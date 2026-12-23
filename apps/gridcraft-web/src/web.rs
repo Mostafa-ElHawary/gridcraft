@@ -20,6 +20,9 @@ pub fn start() {
             log::error!("missing <canvas id=\"{CANVAS_ID}\">");
             return;
         };
+        // Size the backing store before the app draws its first frame: resizing it afterwards
+        // leaves the grid's scroll offset stale (see `size_canvas_to_css_px`).
+        size_canvas_to_css_px(&canvas);
         let mut options = eframe::WebOptions::default();
         if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
             let default_descriptor = std::sync::Arc::clone(&setup.device_descriptor);
@@ -50,6 +53,7 @@ pub fn start() {
                 options,
                 Box::new(move |cc| {
                     gridcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
+                    clamp_pixels_per_point(&cc.egui_ctx);
                     let inbox: Inbox = Inbox::default();
                     let mut session = Session::new();
                     // In host mode the host sends the workbook to edit; no sample meanwhile.
@@ -117,6 +121,37 @@ pub fn start() {
     });
 }
 
+/// Give the canvas one device pixel per CSS pixel at least.
+///
+/// A host page that scales its own document (AgencyOS puts `zoom: .8` on `<html>`, which the owner
+/// asked for) makes the browser report a device pixel ratio below 1, and the canvas backing store
+/// ends up that fraction of its CSS box. Every glyph then rasterizes at 80% of its CSS size: Latin
+/// stays merely small, but Arabic's joined forms smear into each other. Sizing the backing store to
+/// the CSS box and telling egui the ratio is one lets the browser scale a full-resolution frame
+/// down; the on-screen size does not change.
+fn size_canvas_to_css_px(canvas: &web_sys::HtmlCanvasElement) {
+    let rect = canvas.get_bounding_client_rect();
+    let (width, height) = (rect.width().round().max(1.0) as u32, rect.height().round().max(1.0) as u32);
+    if canvas.width() != width || canvas.height() != height {
+        canvas.set_width(width);
+        canvas.set_height(height);
+    }
+}
+
+/// Keep egui at one device pixel per CSS pixel, and keep the backing store there after a resize.
+fn clamp_pixels_per_point(ctx: &egui::Context) {
+    if let Some(canvas) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(CANVAS_ID))
+        .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+    {
+        size_canvas_to_css_px(&canvas);
+    }
+    if ctx.pixels_per_point() < 1.0 {
+        ctx.set_pixels_per_point(1.0);
+    }
+}
+
 fn query() -> String {
     web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default()
 }
@@ -143,6 +178,9 @@ fn stored(key: &str) -> Option<String> {
 
 impl eframe::App for WebShell {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // A resize can hand the canvas back a fractional ratio; keep the backing store at full
+        // CSS resolution (see `clamp_pixels_per_point`).
+        clamp_pixels_per_point(ctx);
         let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
         for f in dropped {
             let inbox = self.inbox.clone();
