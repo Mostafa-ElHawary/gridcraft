@@ -20,9 +20,13 @@ pub fn start() {
             log::error!("missing <canvas id=\"{CANVAS_ID}\">");
             return;
         };
+        // PROBE: `?dprfix=off` keeps the pre-fix behaviour so one build measures both.
+        let dpr_fix = !query().contains("dprfix=off");
         // Size the backing store before the app draws its first frame: resizing it afterwards
         // leaves the grid's scroll offset stale (see `size_canvas_to_css_px`).
-        size_canvas_to_css_px(&canvas);
+        if dpr_fix {
+            size_canvas_to_css_px(&canvas);
+        }
         let mut options = eframe::WebOptions::default();
         if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
             let default_descriptor = std::sync::Arc::clone(&setup.device_descriptor);
@@ -53,7 +57,9 @@ pub fn start() {
                 options,
                 Box::new(move |cc| {
                     gridcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
-                    clamp_pixels_per_point(&cc.egui_ctx);
+                    if dpr_fix {
+                        clamp_pixels_per_point(&cc.egui_ctx);
+                    }
                     let inbox: Inbox = Inbox::default();
                     let mut session = Session::new();
                     // In host mode the host sends the workbook to edit; no sample meanwhile.
@@ -105,7 +111,7 @@ pub fn start() {
                         bridge.post_ready();
                     }
                     crate::api::install(&mut app, cc.egui_ctx.clone());
-                    Ok(Box::new(WebShell { app, inbox, bridge: app_bridge, prefs }))
+                    Ok(Box::new(WebShell { dpr_fix, frames: 0, app, inbox, bridge: app_bridge, prefs }))
                 }),
             )
             .await;
@@ -152,6 +158,14 @@ fn clamp_pixels_per_point(ctx: &egui::Context) {
     }
 }
 
+fn push_probe_line(line: &str) {
+    let Some(window) = web_sys::window() else { return };
+    let key = wasm_bindgen::JsValue::from_str("__gcdbg");
+    let prev = js_sys::Reflect::get(&window, &key).ok().and_then(|v| v.as_string()).unwrap_or_default();
+    let next = if prev.is_empty() { line.to_string() } else { format!("{prev}\n{line}") };
+    let _ = js_sys::Reflect::set(&window, &key, &wasm_bindgen::JsValue::from_str(&next));
+}
+
 fn query() -> String {
     web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default()
 }
@@ -161,6 +175,8 @@ fn query_param(key: &str) -> Option<String> {
 }
 
 struct WebShell {
+    dpr_fix: bool,
+    frames: u32,
     app: SheetApp,
     inbox: Inbox,
     bridge: Option<crate::host::Bridge>,
@@ -180,7 +196,13 @@ impl eframe::App for WebShell {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // A resize can hand the canvas back a fractional ratio; keep the backing store at full
         // CSS resolution (see `clamp_pixels_per_point`).
-        clamp_pixels_per_point(ctx);
+        if self.dpr_fix {
+            clamp_pixels_per_point(ctx);
+        }
+        if self.frames < 40 {
+            self.frames += 1;
+            push_probe_line(&self.app.dpr_debug(ctx));
+        }
         let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
         for f in dropped {
             let inbox = self.inbox.clone();
