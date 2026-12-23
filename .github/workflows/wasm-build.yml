@@ -1,0 +1,67 @@
+name: Web wasm build
+
+# Builds the browser bundle on GitHub's runners: the release wasm build runs far longer than a
+# sandbox shell call allows. Mirrors the release workflow's web job and packaging/web/package.sh,
+# including the suite's pinned craft-fonts checkout, so the wasm embeds Noto Sans Arabic.
+on:
+  push:
+    branches: [fix/arabic-shaping]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wasm:
+    name: Web (wasm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+      CRAFT_FONTS_REQUIRED: "1"
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      RUST_BACKTRACE: 1
+    steps:
+      - name: Check out the app
+        uses: actions/checkout@v4
+      - name: Check out craft-fonts at the suite's pinned commit
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/craft-fonts
+          ref: 37827adc41fd165f9a9234ac40f94dbad353aa69
+          path: craft-fonts
+      - name: Add the wasm target
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+          rustc --version
+      - name: Add swap (wasm-bindgen holds the whole module in memory)
+        run: |
+          sudo fallocate -l 8G /mnt/gridcraft-swap
+          sudo chmod 600 /mnt/gridcraft-swap
+          sudo mkswap /mnt/gridcraft-swap
+          sudo swapon /mnt/gridcraft-swap
+          free -h
+      - name: Install trunk 0.21.14
+        run: |
+          curl -sSL -o /tmp/trunk.tar.gz https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz
+          tar -xzf /tmp/trunk.tar.gz -C /tmp trunk
+          sudo install -m 0755 /tmp/trunk /usr/local/bin/trunk
+          trunk --version
+      - name: Build and package the browser bundle
+        run: packaging/web/package.sh
+      - name: List the site
+        run: |
+          ls -l dist/web
+          du -sh dist/web
+          ls -l dist/release
+      - name: Upload the artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gridcraft-web
+          path: |
+            dist/web
+            dist/release/*.zip
+          if-no-files-found: error
