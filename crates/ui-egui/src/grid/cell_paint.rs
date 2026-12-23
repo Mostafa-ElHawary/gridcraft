@@ -233,6 +233,9 @@ pub(super) fn merged_edges(wb: &Workbook, si: usize, sh: &Sheet, geo: &Geo, area
 /// One cell's text as a layout job, wrapped at `wrap` (`f32::INFINITY`: one line). `slant` draws it
 /// oblique, for an italic cell whose font has no italic face (see [`crate::fonts::is_slanted`]).
 pub(super) fn cell_job(text: String, font: FontId, color: Color32, wrap: f32, slant: bool) -> egui::text::LayoutJob {
+    // Arabic letters are drawn joined: egui maps a character to its own glyph, so the run is
+    // rewritten into the presentation forms the face draws for each letter's place in the word.
+    let text = crate::arabic_shaping::shaped(&text).into_owned();
     let mut job = egui::text::LayoutJob::simple(text, font, color, wrap);
     for section in &mut job.sections {
         section.format.italics = slant;

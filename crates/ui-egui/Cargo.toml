@@ -30,6 +30,8 @@ serde_json = { workspace = true }
 log = { workspace = true }
 image = { workspace = true }
 skrifa = { workspace = true }
+# Arabic joining for painted text (`arabic_shaping`), the same shaper the PDF export uses.
+harfrust = "=0.12.0"
 unicode-bidi = "=0.3.18"
 web-time = { workspace = true }
 

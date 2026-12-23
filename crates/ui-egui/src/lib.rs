@@ -17,6 +17,7 @@ pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agents;
+mod arabic_shaping;
 pub mod backstage;
 mod border_preview;
 mod capture;

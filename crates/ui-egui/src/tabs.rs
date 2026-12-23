@@ -302,7 +302,9 @@ pub fn sheet_tabs(app: &mut SheetApp, ui: &mut Ui) {
                                 for (i, name, color, active) in sheets {
                                     let renaming = app.grid.renaming_tab == Some(i);
                                     let font = if active { theme::ui_bold(13.0) } else { theme::ui_font(13.0) };
-                                    let tw = ui.painter().layout_no_wrap(name.clone(), font.clone(), t.text).size().x;
+                                    // The tab label is painted joined, and measured as painted.
+                                    let label = crate::arabic_shaping::shaped(&name).into_owned();
+                                    let tw = ui.painter().layout_no_wrap(label.clone(), font.clone(), t.text).size().x;
                                     let w = (tw + 32.0).max(72.0);
                                     let (r, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click_and_drag());
                                     if active && reveal_active {
@@ -344,7 +346,7 @@ pub fn sheet_tabs(app: &mut SheetApp, ui: &mut Ui) {
                                             app.grid.renaming_tab = None;
                                         }
                                     } else {
-                                        ui.painter().text(r.center(), Align2::CENTER_CENTER, &name, font, if active { t.accent } else { t.text });
+                                        ui.painter().text(r.center(), Align2::CENTER_CENTER, &label, font, if active { t.accent } else { t.text });
                                     }
                                     // A right-click activates the tab too, as in Excel, so the menu's sheet commands (Protect
                                     // Sheet, Select All Sheets) act on the sheet that was clicked rather than the one that was active.

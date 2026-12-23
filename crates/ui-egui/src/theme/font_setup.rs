@@ -218,6 +218,12 @@ fn add_craft_fonts(fonts: &mut FontDefinitions) -> Vec<String> {
     keys
 }
 
+/// The bytes of the first embedded craft-fonts face that carries Arabic, which `arabic_shaping`
+/// joins Arabic text with. `None` without a craft-fonts build input.
+pub(crate) fn craft_arabic_face() -> Option<&'static [u8]> {
+    craft_font_faces().into_iter().map(|(_, font)| font).find(|font| font.scripts.contains(&"Arab")).map(|font| font.bytes)
+}
+
 /// Whether the optional craft-fonts input was embedded in this build.
 pub fn craft_fonts_loaded() -> bool {
     !craft_fonts::CRAFT_FONTS.is_empty()

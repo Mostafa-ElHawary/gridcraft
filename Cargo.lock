@@ -3356,6 +3356,7 @@ dependencies = [
  "gridcraft-chart",
  "gridcraft-engine",
  "gridcraft-xlsx",
+ "harfrust 0.12.0",
  "image",
  "log",
  "serde",
