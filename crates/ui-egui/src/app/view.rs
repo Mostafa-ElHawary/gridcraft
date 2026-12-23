@@ -21,6 +21,23 @@ impl SheetApp {
         self.scroll_key().and_then(|k| self.views.get(&k).copied()).unwrap_or_else(|| self.saved_view())
     }
 
+    /// One line of layout state for the browser shell's canvas-density measurement (temporary).
+    pub fn dpr_debug(&self, ctx: &egui::Context) -> String {
+        let v = self.view();
+        let sheet = self.session.active().and_then(|d| d.wb.active());
+        format!(
+            "ppp={:.3} screen={:.0}x{:.0} scroll=({:.1},{:.1}) cells={:?} rtl={} col0={:.1}",
+            ctx.pixels_per_point(),
+            ctx.content_rect().width(),
+            ctx.content_rect().height(),
+            v.scroll.x,
+            v.scroll.y,
+            self.grid.cells_rect,
+            sheet.is_some_and(|s| s.right_to_left),
+            sheet.map_or(0.0, |s| s.col_left(0)),
+        )
+    }
+
     pub fn view_mut(&mut self) -> Option<&mut SheetView> {
         let k = self.scroll_key()?;
         let saved = self.saved_view();

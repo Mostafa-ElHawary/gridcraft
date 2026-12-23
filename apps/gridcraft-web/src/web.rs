@@ -108,7 +108,7 @@ pub fn start() {
                         bridge.post_ready();
                     }
                     crate::api::install(&mut app, cc.egui_ctx.clone());
-                    Ok(Box::new(WebShell { app, inbox, bridge: app_bridge, prefs }))
+                    Ok(Box::new(WebShell { frames: 0, app, inbox, bridge: app_bridge, prefs }))
                 }),
             )
             .await;
@@ -165,6 +165,15 @@ fn keep_canvas_size(ctx: &egui::Context) {
     }
 }
 
+fn push_probe_line(line: &str) {
+    let Some(window) = web_sys::window() else { return };
+    let key = wasm_bindgen::JsValue::from_str("__gcdbg");
+    let prev = js_sys::Reflect::get(&window, &key).ok().and_then(|v| v.as_string()).unwrap_or_default();
+    let prev = if prev.len() > 300_000 { prev.split_once('\n').map(|(_, rest)| rest.to_string()).unwrap_or_default() } else { prev };
+    let next = if prev.is_empty() { line.to_string() } else { format!("{prev}\n{line}") };
+    let _ = js_sys::Reflect::set(&window, &key, &wasm_bindgen::JsValue::from_str(&next));
+}
+
 fn query() -> String {
     web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default()
 }
@@ -174,6 +183,7 @@ fn query_param(key: &str) -> Option<String> {
 }
 
 struct WebShell {
+    frames: u32,
     app: SheetApp,
     inbox: Inbox,
     bridge: Option<crate::host::Bridge>,
@@ -194,6 +204,10 @@ impl eframe::App for WebShell {
         // A resize hands the canvas back a fractional ratio; restore the full-resolution backing
         // store (see `keep_canvas_size`).
         keep_canvas_size(ctx);
+        if self.frames < 4000 {
+            self.frames += 1;
+            push_probe_line(&self.app.dpr_debug(ctx));
+        }
         let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
         for f in dropped {
             let inbox = self.inbox.clone();
