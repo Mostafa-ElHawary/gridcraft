@@ -29,8 +29,8 @@ impl SheetApp {
         format!(
             "ppp={:.3} screen={:.0}x{:.0} scroll=({:.1},{:.1}) cells={:?} rtl={} col0={:.1}",
             ctx.pixels_per_point(),
-            ctx.screen_rect().width(),
-            ctx.screen_rect().height(),
+            ctx.input(|i| i.screen_rect.width()),
+            ctx.input(|i| i.screen_rect.height()),
             v.scroll.x,
             v.scroll.y,
             self.grid.cells_rect,
