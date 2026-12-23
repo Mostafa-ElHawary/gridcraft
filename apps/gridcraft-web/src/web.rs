@@ -53,10 +53,7 @@ pub fn start() {
                 options,
                 Box::new(move |cc| {
                     gridcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
-                    // One device pixel per CSS pixel from the first frame (see `keep_canvas_size`).
-                    if cc.egui_ctx.pixels_per_point() < 1.0 {
-                        cc.egui_ctx.set_pixels_per_point(1.0);
-                    }
+                    keep_canvas_size(&cc.egui_ctx);
                     let inbox: Inbox = Inbox::default();
                     let mut session = Session::new();
                     // In host mode the host sends the workbook to edit; no sample meanwhile.
@@ -141,14 +138,25 @@ fn size_canvas_to_css_px(canvas: &web_sys::HtmlCanvasElement) {
     }
 }
 
-/// Keep the canvas at one device pixel per CSS pixel after a real resize.
+/// Draw at one device pixel per CSS pixel, whatever the host page's zoom reports.
 ///
-/// Only when the backing store no longer matches the CSS box: calling `set_pixels_per_point` every
-/// frame compounds egui's zoom factor and inflates the viewport (measured: a 1600x900 canvas laid
-/// out as 8000x8000 points, which left a right-to-left sheet scrolled past its last column).
+/// A host page that scales its own document (AgencyOS puts `zoom: .8` on `<html>`, which the owner
+/// asked for) makes the browser report a device pixel ratio below 1: eframe then sizes the canvas
+/// backing store to that fraction of its CSS box, and every glyph rasterizes at 80% of its CSS size
+/// (Latin stays merely small, Arabic's joined forms smear). Size the backing store to the CSS box
+/// and hold egui's zoom factor at `1 / native`, so egui's pixel ratio is exactly 1 and the browser
+/// scales the finished frame down.
+///
+/// The zoom factor is *assigned* every frame rather than derived from the current ratio: egui's
+/// `set_pixels_per_point` divides by the ratio it sees, which oscillates against eframe's own reset
+/// and compounded into an 8000x8000 viewport on a 1600x900 canvas.
 fn keep_canvas_size(ctx: &egui::Context) {
-    let Some(canvas) = web_sys::window()
-        .and_then(|w| w.document())
+    let Some(window) = web_sys::window() else { return };
+    let native = window.device_pixel_ratio() as f32;
+    let zoom = if native > 0.0 && native < 1.0 { 1.0 / native } else { 1.0 };
+    ctx.options_mut(|o| o.zoom_factor = zoom);
+    let Some(canvas) = window
+        .document()
         .and_then(|d| d.get_element_by_id(CANVAS_ID))
         .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
     else {
@@ -157,10 +165,8 @@ fn keep_canvas_size(ctx: &egui::Context) {
     let rect = canvas.get_bounding_client_rect();
     let (width, height) = (rect.width().round().max(1.0) as u32, rect.height().round().max(1.0) as u32);
     if canvas.width() != width || canvas.height() != height {
-        size_canvas_to_css_px(&canvas);
-        if ctx.pixels_per_point() < 1.0 {
-            ctx.set_pixels_per_point(1.0);
-        }
+        canvas.set_width(width);
+        canvas.set_height(height);
         ctx.request_repaint();
     }
 }
