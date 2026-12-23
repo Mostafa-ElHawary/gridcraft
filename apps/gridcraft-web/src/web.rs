@@ -138,17 +138,27 @@ fn size_canvas_to_css_px(canvas: &web_sys::HtmlCanvasElement) {
     }
 }
 
-/// Keep egui at one device pixel per CSS pixel, and keep the backing store there after a resize.
-fn clamp_pixels_per_point(ctx: &egui::Context) {
-    if let Some(canvas) = web_sys::window()
+/// Keep the canvas at one device pixel per CSS pixel after a real resize.
+///
+/// Only when the backing store no longer matches the CSS box: calling `set_pixels_per_point` every
+/// frame compounds egui's zoom factor and inflates the viewport (measured: a 1600x900 canvas laid
+/// out as 8000x8000 points, which left a right-to-left sheet scrolled past its last column).
+fn keep_canvas_size(ctx: &egui::Context) {
+    let Some(canvas) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.get_element_by_id(CANVAS_ID))
         .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
-    {
+    else {
+        return;
+    };
+    let rect = canvas.get_bounding_client_rect();
+    let (width, height) = (rect.width().round().max(1.0) as u32, rect.height().round().max(1.0) as u32);
+    if canvas.width() != width || canvas.height() != height {
         size_canvas_to_css_px(&canvas);
-    }
-    if ctx.pixels_per_point() < 1.0 {
-        ctx.set_pixels_per_point(1.0);
+        if ctx.pixels_per_point() < 1.0 {
+            ctx.set_pixels_per_point(1.0);
+        }
+        ctx.request_repaint();
     }
 }
 
