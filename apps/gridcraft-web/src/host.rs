@@ -23,8 +23,9 @@
 //! exports are handed to the page rather than downloaded, and `?author=` names the user for new
 //! notes and comments.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use craft_web_host::web::{FileData, Host, Message};
 use craft_web_host::{Mode, Outgoing, file_name, message_type};
@@ -49,6 +50,11 @@ pub struct Bridge {
     save_target: Rc<SaveTarget>,
     /// Names of the files handed to the host since the last frame.
     saved: Rc<RefCell<Vec<String>>>,
+    /// The uid of the document that was active last frame, so a workbook that arrives from outside
+    /// is marked unsaved exactly once (see `sync`).
+    opened: Rc<Cell<Option<u64>>>,
+    /// Whether the session's own startup workbook has been seen: it is never marked unsaved.
+    seen: Rc<Cell<bool>>,
 }
 
 impl Bridge {
@@ -68,7 +74,7 @@ impl Bridge {
             }
             Mode::Page => SaveTarget::Page(canvas.clone()),
         };
-        Some(Self { host: Rc::new(host), save_target: Rc::new(save_target), saved: Rc::default() })
+        Some(Self { host: Rc::new(host), save_target: Rc::new(save_target), saved: Rc::default(), opened: Rc::default(), seen: Rc::default() })
     }
 
     /// Send saved and exported files to the host instead of downloading them, and hear files
@@ -103,6 +109,29 @@ impl Bridge {
     pub fn sync(&self, app: &mut SheetApp) {
         let saved = std::mem::take(&mut *self.saved.borrow_mut());
         sync_saved(&saved, app);
+        // A workbook that arrives with a file behind it - the host's `gridcraft:open`, File › Open inside
+        // the editor, or a dropped file - is opened clean: `file.open` points `saved` at the workbook it
+        // just read. Nothing would ever hand it back to the host, so the page kept showing the older
+        // version (or nothing) as Saved. Mark it unsaved once, when it becomes the active document, and
+        // the host is told: the page asks for the bytes and stores them, and the save receipt
+        // (`sync_saved`) marks it saved again. A document with no file behind it - the empty workbook a
+        // host page starts on - stays clean, and one that gains a path later through Save As is not
+        // re-marked, because its uid was already seen.
+        // The document a host page starts on is the app's own empty workbook, not something the host
+        // gave us; every later document arrives from outside (gridcraft:open, File › Open, a drop).
+        // In the browser build those documents carry no path, so the uid is the only signal there is.
+        if let Some(uid) = app.session.active().map(|d| d.uid) {
+            if self.opened.get() != Some(uid) {
+                self.opened.set(Some(uid));
+                let startup = !self.seen.get();
+                self.seen.set(true);
+                if !startup && let Some(doc) = app.session.active_mut() {
+                    doc.saved = Arc::new(gridcraft_engine::model::Workbook::default());
+                }
+            }
+        } else {
+            self.opened.set(None);
+        }
         self.host.post_dirty(app.session.documents().iter().any(|d| d.is_dirty()));
     }
 
