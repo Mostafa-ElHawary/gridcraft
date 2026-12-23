@@ -162,6 +162,7 @@ fn push_probe_line(line: &str) {
     let Some(window) = web_sys::window() else { return };
     let key = wasm_bindgen::JsValue::from_str("__gcdbg");
     let prev = js_sys::Reflect::get(&window, &key).ok().and_then(|v| v.as_string()).unwrap_or_default();
+    let prev = if prev.len() > 300_000 { prev.split_once('\n').map(|(_, rest)| rest.to_string()).unwrap_or_default() } else { prev };
     let next = if prev.is_empty() { line.to_string() } else { format!("{prev}\n{line}") };
     let _ = js_sys::Reflect::set(&window, &key, &wasm_bindgen::JsValue::from_str(&next));
 }
@@ -199,7 +200,7 @@ impl eframe::App for WebShell {
         if self.dpr_fix {
             clamp_pixels_per_point(ctx);
         }
-        if self.frames < 40 {
+        if self.frames < 4000 {
             self.frames += 1;
             push_probe_line(&self.app.dpr_debug(ctx));
         }
